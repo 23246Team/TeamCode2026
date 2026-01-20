@@ -29,16 +29,11 @@
 
 package org.firstinspires.ftc.teamcode;
 
-import com.acmerobotics.dashboard.FtcDashboard;
-import com.acmerobotics.dashboard.telemetry.MultipleTelemetry;
 import com.acmerobotics.dashboard.config.Config;
-import com.qualcomm.robotcore.eventloop.opmode.Disabled;
 import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
-import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.CRServo;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 /*
@@ -69,9 +64,9 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  * Remove or comment out the @Disabled line to add this OpMode to the Driver Station OpMode list
  */
 @Config
-@TeleOp(name="Basic: Omni Linear OpMode", group="Linear OpMode")
+@com.qualcomm.robotcore.eventloop.opmode.TeleOp(name="TeleOp", group="Linear OpMode")
 
-public class BasicOmniOpMode_Linear extends LinearOpMode {
+public class TeleOp extends LinearOpMode {
 
     // Declare OpMode members for each of the 4 motors.
     private ElapsedTime runtime = new ElapsedTime();
@@ -88,6 +83,7 @@ public class BasicOmniOpMode_Linear extends LinearOpMode {
     public static double kFront = 1.0;
     public static double kBack  = 1.0;
 
+    public int outtakeservopostion = 0;
     //private DcMotor liftMotor = null;
 
     @Override
@@ -173,43 +169,52 @@ public class BasicOmniOpMode_Linear extends LinearOpMode {
             frontRightPower = gamepad1.y ? 1.0 : 0.0;  // Y gamepad
             backRightPower  = gamepad1.b ? 1.0 : 0.0;  // B gamepad
             */
+            // Speed Control
             if (gamepad1.a){
                 frontLeftPower  *=0.5;
                 frontRightPower *=0.5;
                 backLeftPower   *=0.5;
                 backRightPower  *=0.5;
             }
+            // Intake
             if (gamepad2.left_stick_y > 0.1) {
                 intakeMotor.setPower(-1);
-                intakeServo.setPower(-1);
             } else if (gamepad2.left_stick_y < -0.1) {
                 intakeMotor.setPower(1);
-                intakeServo.setPower(1);
             } else {
                 intakeMotor.setPower(0);
-                intakeServo.setPower(0);
             }
-            if (gamepad2.right_trigger != 0){
-                rightOuttake.setPower(-0.72);
-                leftOuttake.setPower(0.72);
+            // Outtake 85%
+            if (gamepad2.right_bumper){
+                rightOuttake.setPower(-.85);
+                leftOuttake.setPower(.85);
             } else {
                 rightOuttake.setPower(0);
                 leftOuttake.setPower(0);
             }
-            if (gamepad2.left_trigger != 0){
-                outtakeServo.setPower(1);
-            } else if (gamepad2.left_bumper){
-                outtakeServo.setPower(-1);
+            // Outtake 100%
+            if (gamepad2.left_bumper){
+                rightOuttake.setPower(-0.9);
+                leftOuttake.setPower(0.9 );
+            } else if (gamepad2.y){
+                rightOuttake.setPower(0.9);
+                leftOuttake.setPower(-0.9 );
             } else {
-                outtakeServo.setPower(0);
+                rightOuttake.setPower(0);
+                leftOuttake.setPower(0);
             }
+
+            // belt
             if (gamepad2.right_stick_y >= 0.1){
                 belt.setPower(1);
             } else if (gamepad2.right_stick_y <= -0.1){
                 belt.setPower(-1);
             } else {
                 belt.setPower(0);
+
             }
+
+            // Set Powers
             frontRightDrive.setPower(frontRightPower);
             backLeftDrive.setPower(backLeftPower);
             backRightDrive.setPower(backRightPower);
