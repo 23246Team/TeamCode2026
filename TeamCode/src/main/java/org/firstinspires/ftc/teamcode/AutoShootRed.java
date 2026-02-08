@@ -1,41 +1,43 @@
 package org.firstinspires.ftc.teamcode;
 
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 @Autonomous(name = "Red", group = "Auto")
-public class AutoShootRed extends BaseAutoShoot {
+public class AutoShootRed extends LinearOpMode {
 
-
+    private final ElapsedTime runtime = new ElapsedTime();
+    private DriveHardware driveHardware;
+    private TelemetryHelper telemetryHelper;
+    private DriveController driveController;
 
     @Override
     public void runOpMode() {
-        initializeRobot();
-        setupDashboard();
-        publishInitialTelemetry();
+        // Initialize hardware and helpers
+        driveHardware = new DriveHardware();
+        driveHardware.initializeHardware(hardwareMap);
 
-        double startHeading = imuHeadingDeg();
+        telemetryHelper = new TelemetryHelper(telemetry);
+        telemetryHelper.publishInitialTelemetry();
+
+        driveController = new DriveController(driveHardware, telemetryHelper, this, runtime);
+
+        double startHeading = driveHardware.imuHeadingDeg();
 
         waitForStart();
         if (isStopRequested()) return;
 
         runtime.reset();
 
-        driveForward(-30, startHeading, 120);
-        settle(150);
-        turnTo(startHeading, 60);
-        settle(150);
-        outake();
-        pause(1000);
-        belt();
-        pause(15000);
-        strafe(10, startHeading, 60);
-        belt();
-        outake();
+        // Drive-only autonomous sequence
+        driveController.driveForward(-30, startHeading, 120);
+        driveController.settle(150);
+        driveController.turnTo(startHeading, 60);
+        driveController.settle(150);
+        driveController.strafe(10, startHeading, 60);
 
-        setMecanumPowers(0, 0, 0);
+        // Stop all motors
+        driveHardware.setMecanumPowers(0, 0, 0);
     }
-
-
-
-
 }

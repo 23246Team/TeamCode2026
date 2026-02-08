@@ -1,39 +1,43 @@
 package org.firstinspires.ftc.teamcode;
 
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 @Autonomous(name = "Blue", group = "Auto")
-public class AutoShootBlue extends BaseAutoShoot {
+public class AutoShootBlue extends LinearOpMode {
+
+    private final ElapsedTime runtime = new ElapsedTime();
+    private DriveHardware driveHardware;
+    private TelemetryHelper telemetryHelper;
+    private DriveController driveController;
 
     @Override
     public void runOpMode() {
-        // Initialize the robot and dashboard
-        initializeRobot();
-        setupDashboard();
-        publishInitialTelemetry();
+        // Initialize hardware and helpers
+        driveHardware = new DriveHardware();
+        driveHardware.initializeHardware(hardwareMap);
 
-        double startHeading = imuHeadingDeg();
+        telemetryHelper = new TelemetryHelper(telemetry);
+        telemetryHelper.publishInitialTelemetry();
+
+        driveController = new DriveController(driveHardware, telemetryHelper, this, runtime);
+
+        double startHeading = driveHardware.imuHeadingDeg();
 
         waitForStart();
         if (isStopRequested()) return;
 
         runtime.reset();
 
-        // Autonomous sequence
-        driveForward(-18, startHeading, 120);
-        settle(150);
-        turnTo(startHeading, 60);
-        settle(150);
-        outake();
-        pause(1000);
-        belt();
-        pause(15000);
-        strafe(-8, startHeading, 60);
-        belt();
-        outake();
+        // Drive-only autonomous sequence
+        driveController.driveForward(-18, startHeading, 120);
+        driveController.settle(150);
+        driveController.turnTo(startHeading, 60);
+        driveController.settle(150);
+        driveController.strafe(-8, startHeading, 60);
 
         // Stop all motors
-        setMecanumPowers(0, 0, 0);
+        driveHardware.setMecanumPowers(0, 0, 0);
     }
-
 }
