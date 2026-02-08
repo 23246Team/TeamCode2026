@@ -49,8 +49,8 @@ public class DriveController {
             int p0 = pv0.position;
             int p1 = pv1.position;
 
-            double d0 = (p0 - start0) / TelemetryHelper.TICKS_PER_INCH_PAR0;
-            double d1 = (p1 - start1) / TelemetryHelper.TICKS_PER_INCH_PAR1;
+            double d0 = (p0 - start0) / DriveConstants.TICKS_PER_INCH_PAR0;
+            double d1 = (p1 - start1) / DriveConstants.TICKS_PER_INCH_PAR1;
 
             double traveled = (d0 + d1) / 2.0;
             double remaining = inches - traveled;
@@ -88,7 +88,7 @@ public class DriveController {
             PositionVelocityPair pv = hardware.getPerp().getPositionAndVelocity();
             int pp = pv.position;
 
-            double traveled = (pp - startP) / TelemetryHelper.TICKS_PER_INCH_PERP;
+            double traveled = (pp - startP) / DriveConstants.TICKS_PER_INCH_PERP;
             double remaining = inches - traveled;
 
             if (Math.abs(remaining) <= PIDTuningConfig.DIST_TOL_IN) break;

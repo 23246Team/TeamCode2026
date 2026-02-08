@@ -10,11 +10,6 @@ public class TelemetryHelper {
     private final FtcDashboard dashboard;
     private final org.firstinspires.ftc.robotcore.external.Telemetry dashboardTelemetry;
 
-    // Drive encoder constants
-    public static final double TICKS_PER_INCH_PAR0 = 336.9;
-    public static final double TICKS_PER_INCH_PAR1 = 336.9;
-    public static final double TICKS_PER_INCH_PERP = 336.9;
-
     /**
      * Creates a new TelemetryHelper with the given opMode telemetry.
      *
@@ -31,9 +26,9 @@ public class TelemetryHelper {
      * Publishes initial drive and PID configuration values to telemetry.
      */
     public void publishInitialTelemetry() {
-        tAdd("TICKS_PER_INCH_PAR0", TICKS_PER_INCH_PAR0);
-        tAdd("TICKS_PER_INCH_PAR1", TICKS_PER_INCH_PAR1);
-        tAdd("TICKS_PER_INCH_PERP", TICKS_PER_INCH_PERP);
+        tAdd("TICKS_PER_INCH_PAR0", DriveConstants.TICKS_PER_INCH_PAR0);
+        tAdd("TICKS_PER_INCH_PAR1", DriveConstants.TICKS_PER_INCH_PAR1);
+        tAdd("TICKS_PER_INCH_PERP", DriveConstants.TICKS_PER_INCH_PERP);
         tAdd("kP_DIST", PIDTuningConfig.kP_DIST);
         tAdd("kP_HOLD", PIDTuningConfig.kP_HOLD);
         tAdd("kP_TURN", PIDTuningConfig.kP_TURN);
@@ -73,3 +68,4 @@ public class TelemetryHelper {
         return dashboard;
     }
 }
+
