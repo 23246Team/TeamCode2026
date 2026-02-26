@@ -20,22 +20,24 @@ public class AutoShootRed extends BaseAutoShoot {
 
         runtime.reset();
 
-        driveForward(-30, startHeading, 120);
+        driveForward(-35, startHeading, 120);
         settle(150);
         turnTo(startHeading, 60);
         settle(150);
         outake();
         pause(1000);
         belt();
-        pause(15000);
-        strafe(10, startHeading, 60);
+        intake();
+        pause(12000);
+        driveForward(20, startHeading, 120);
         belt();
         outake();
+        intake();
 
+        // Stop all motors
         setMecanumPowers(0, 0, 0);
-    }
 
 
 
 
-}
+}}

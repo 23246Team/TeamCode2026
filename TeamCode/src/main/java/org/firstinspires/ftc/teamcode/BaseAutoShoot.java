@@ -1,5 +1,7 @@
 package org.firstinspires.ftc.teamcode;
 
+import static org.firstinspires.ftc.teamcode.PIDTuningConfig.shoot_rpm;
+
 import com.acmerobotics.dashboard.FtcDashboard;
 import com.acmerobotics.roadrunner.ftc.OverflowEncoder;
 import com.acmerobotics.roadrunner.ftc.RawEncoder;
@@ -14,6 +16,14 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 
+// Added imports for AprilTag support
+import org.firstinspires.ftc.vision.VisionPortal;
+import org.firstinspires.ftc.vision.apriltag.AprilTagProcessor;
+import org.firstinspires.ftc.vision.apriltag.AprilTagDetection;
+import org.firstinspires.ftc.robotcore.external.hardware.camera.WebcamName;
+import org.firstinspires.ftc.robotcore.external.hardware.camera.BuiltinCameraDirection;
+import java.util.List;
+
 public abstract class BaseAutoShoot extends LinearOpMode {
 
     // --- Constants ---
@@ -23,19 +33,34 @@ public abstract class BaseAutoShoot extends LinearOpMode {
 
     private static final double MOTOR_TICKS_PER_REV = 103.8;
     public static double targetRpm = 1500.0;
+    public static double targetRpm2 = 1200.0;
+
 
    // --- Hardware ---
-    private DcMotorEx frontLeftDrive, backLeftDrive, frontRightDrive, backRightDrive;
-    private DcMotorEx intakeMotor, rightOuttake, leftOuttake;
-    private CRServo outtakeServo, intakeServo, belt;
+   protected DcMotorEx frontLeftDrive;
+    protected DcMotorEx backLeftDrive;
+    protected DcMotorEx frontRightDrive;
+    protected DcMotorEx backRightDrive;
+    protected DcMotorEx intakeMotor;
+    protected DcMotorEx rightOuttake;
+    protected DcMotorEx leftOuttake;
+    protected DcMotorEx lift;
+    private CRServo outtakeServo;
+    private CRServo intakeServo;
+    protected CRServo belt;
     private IMU imu;
-    private OverflowEncoder par0, par1, perp;
+    protected OverflowEncoder par0;
+    OverflowEncoder par1;
+    protected OverflowEncoder perp;
 
     // --- State ---
     protected final ElapsedTime runtime = new ElapsedTime();
     private boolean toggleBelt = false;
     private boolean toggleOutake = false;
     private boolean toggleIntake = false;
+
+    // Add AprilTag helper instance (ready to init)
+    protected final AprilTagHelper aprilTagHelper = new AprilTagHelper();
 
     // --- Dashboard ---
     protected FtcDashboard dashboard;
@@ -97,11 +122,12 @@ public abstract class BaseAutoShoot extends LinearOpMode {
     }
 
     protected void initEncoders() {
-        par0 = new OverflowEncoder(new RawEncoder(hardwareMap.get(DcMotorEx.class, "intakeMotor")));
+        par0 = new OverflowEncoder(new RawEncoder(hardwareMap.get(DcMotorEx.class, "leftBack")));
         par1 = new OverflowEncoder(new RawEncoder(hardwareMap.get(DcMotorEx.class, "par1")));
-        perp = new OverflowEncoder(new RawEncoder(hardwareMap.get(DcMotorEx.class, "leftOutake")));
+        perp = new OverflowEncoder(new RawEncoder(hardwareMap.get(DcMotorEx.class, "rightBack")));
         par0.setDirection(DcMotorEx.Direction.REVERSE);
         par1.setDirection(DcMotorEx.Direction.REVERSE);
+        perp.setDirection(DcMotorEx.Direction.REVERSE);
     }
 
     protected void initMechanisms() {
@@ -111,6 +137,7 @@ public abstract class BaseAutoShoot extends LinearOpMode {
         outtakeServo = hardwareMap.get(CRServo.class, "outakeServo");
         intakeServo = hardwareMap.get(CRServo.class, "intakeServo");
         belt = hardwareMap.get(CRServo.class, "beltServo");
+        lift = hardwareMap.get(DcMotorEx.class, "par1");
 
         rightOuttake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
         leftOuttake.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
@@ -122,29 +149,31 @@ public abstract class BaseAutoShoot extends LinearOpMode {
 
     // --- Movement Methods ---
     protected void driveForward(double inches, double holdHeading, double timeoutSec) {
+        driveForward(inches, holdHeading, timeoutSec, PIDTuningConfig.MAX_DRIVE);
+    }
+
+    // new driveForward with maxSpeed argument
+    protected void driveForward(double inches, double holdHeading, double timeoutSec, double maxSpeed) {
         int start0 = par0.getPositionAndVelocity().position;
         int start1 = par1.getPositionAndVelocity().position;
         double startTime = runtime.seconds();
 
         while (opModeIsActive() && (runtime.seconds() - startTime) < timeoutSec) {
             int p0 = par0.getPositionAndVelocity().position;
-            int p1 = par1.getPositionAndVelocity().position;
 
             double d0 = (p0 - start0) / TICKS_PER_INCH_PAR0;
-            double d1 = (p1 - start1) / TICKS_PER_INCH_PAR1;
-
-            double traveled = (d0 + d1) / 2.0;
-            double remaining = inches - traveled;
+            double remaining = inches - (d0);
 
             if (Math.abs(remaining) <= PIDTuningConfig.DIST_TOL_IN) break;
 
-            double fwd = clamp(remaining * PIDTuningConfig.kP_DIST, -PIDTuningConfig.MAX_DRIVE, PIDTuningConfig.MAX_DRIVE);
+            double fwd = clamp(remaining * PIDTuningConfig.kP_DIST, -maxSpeed, maxSpeed);
             double headingErr = wrapAngleDeg(holdHeading - imuHeadingDeg());
             double turn = clamp(PIDTuningConfig.kP_HOLD * headingErr, -PIDTuningConfig.MAX_TURN, PIDTuningConfig.MAX_TURN);
 
             tAdd("mode", "driveForward");
             tAdd("remaining_in", remaining);
             tAdd("headingErr_deg", headingErr);
+            tAdd("maxSpeed", maxSpeed);
             tUpdate();
 
             setMecanumPowers(fwd, 0, turn);
@@ -153,7 +182,13 @@ public abstract class BaseAutoShoot extends LinearOpMode {
         setMecanumPowers(0, 0, 0);
     }
 
+    // strafe overload (preserves old signature)
     protected void strafe(double inches, double holdHeading, double timeoutSec) {
+        strafe(inches, holdHeading, timeoutSec, PIDTuningConfig.MAX_STRAFE);
+    }
+
+    // new strafe with maxSpeed argument
+    protected void strafe(double inches, double holdHeading, double timeoutSec, double maxSpeed) {
         int startP = perp.getPositionAndVelocity().position;
         double startTime = runtime.seconds();
 
@@ -165,13 +200,14 @@ public abstract class BaseAutoShoot extends LinearOpMode {
 
             if (Math.abs(remaining) <= PIDTuningConfig.DIST_TOL_IN) break;
 
-            double str = clamp(remaining * PIDTuningConfig.kP_DIST, -PIDTuningConfig.MAX_STRAFE, PIDTuningConfig.MAX_STRAFE);
-            double headingErr = wrapAngleDeg(imuHeadingDeg() - holdHeading);
+            double str = clamp(remaining * PIDTuningConfig.kP_DIST, -maxSpeed, maxSpeed);
+            double headingErr = wrapAngleDeg(holdHeading - imuHeadingDeg());
             double turn = clamp(PIDTuningConfig.kP_HOLD * headingErr, -PIDTuningConfig.MAX_TURN, PIDTuningConfig.MAX_TURN);
 
             tAdd("mode", "strafe");
             tAdd("remaining_in", remaining);
             tAdd("headingErr_deg", headingErr);
+            tAdd("maxSpeed", maxSpeed);
             tUpdate();
 
             setMecanumPowers(0, str, turn);
@@ -200,10 +236,10 @@ public abstract class BaseAutoShoot extends LinearOpMode {
     }
 
     protected void setMecanumPowers(double axial, double lateral, double yaw) {
-        double fl = axial + lateral + yaw;
-        double fr = axial - lateral - yaw;
-        double bl = axial - lateral + yaw;
-        double br = axial + lateral - yaw;
+        double fl = -axial - lateral + yaw;
+        double fr = -axial - lateral - yaw;
+        double bl = -axial + lateral + yaw;
+        double br = -axial + lateral - yaw;
 
         double max = Math.max(Math.max(Math.abs(fl), Math.abs(fr)), Math.max(Math.abs(bl), Math.abs(br)));
         if (max > 1.0) {
@@ -226,13 +262,20 @@ public abstract class BaseAutoShoot extends LinearOpMode {
     }
 
     protected void outake() {
-        setShooterRpm(toggleOutake ? 0 : targetRpm);
+        outake(shoot_rpm);
+    }
+
+    protected void outake(double rpm) {
+        setShooterRpm(toggleOutake ? 0 : rpm);
         toggleOutake = !toggleOutake;
     }
 
-    private void intake() {
+    protected void intake() {
         intakeMotor.setPower(toggleIntake ? 0 : 1);
         toggleIntake = !toggleIntake;
+    }
+    protected void lift(double power) {
+        lift.setPower(power);
     }
 
     // --- Utility Methods ---
@@ -253,6 +296,9 @@ public abstract class BaseAutoShoot extends LinearOpMode {
         setMecanumPowers(0, 0, 0);
         sleep(millis);
     }
+    // --- State ---
+
+// --- Mechanism Control Methods ---
 
     protected void pause(long millis) {
         long start = System.currentTimeMillis();
@@ -288,7 +334,7 @@ public abstract class BaseAutoShoot extends LinearOpMode {
     }
 
     // --- Shooter Velocity Control ---
-    private void setShooterRpm(double rpm) {
+    protected void setShooterRpm(double rpm) {
         double tps = rpmToTicksPerSec(rpm);
         rightOuttake.setVelocity(tps);
         leftOuttake.setVelocity(tps);
@@ -297,4 +343,229 @@ public abstract class BaseAutoShoot extends LinearOpMode {
     private double rpmToTicksPerSec(double rpm) {
         return (rpm * MOTOR_TICKS_PER_REV) / 60.0;
     }
-}
+
+    // --- End of existing methods ---
+
+    // --- AprilTag helper class ---
+    protected class AprilTagHelper {
+        private AprilTagProcessor aprilTag;
+        protected VisionPortal visionPortal;
+        private boolean initialized = false;
+
+        // defaults; override by editing fields below if desired
+        private final boolean USE_WEBCAM = true;
+        private final String WEBCAM_NAME = "Webcam 1";
+
+        /**
+         * Initialize the AprilTag processor and VisionPortal.
+         * Safe to call multiple times; subsequent calls are no-ops until closed.
+         */
+        public void initAprilTag() {
+            if (initialized) return;
+
+            // build the AprilTag processor with defaults
+            aprilTag = new AprilTagProcessor.Builder()
+                    .build();
+
+            VisionPortal.Builder builder = new VisionPortal.Builder();
+
+            // choose camera
+            if (USE_WEBCAM) {
+                builder.setCamera(hardwareMap.get(WebcamName.class, WEBCAM_NAME));
+            } else {
+                builder.setCamera(BuiltinCameraDirection.BACK);
+            }
+
+            // attach processor and build portal
+            builder.addProcessor(aprilTag);
+            visionPortal = builder.build();
+
+            initialized = true;
+        }
+
+        /**
+         * Return latest detections (may be empty).
+         */
+        public List<AprilTagDetection> getDetections() {
+            if (aprilTag == null) return java.util.Collections.emptyList();
+            return aprilTag.getDetections();
+        }
+
+        /**
+         * Helper: if the processor currently sees exactly one tag, return its id.
+         * Returns null if no tag or more than one tag is visible.
+         */
+        public Integer getSingleTagId() {
+            List<AprilTagDetection> det = getDetections();
+            if (det.size() != 1) return null;
+            try {
+                return det.get(0).id;
+            } catch (Exception e) {
+                return null;
+            }
+        }
+
+        /**
+         * Practical function: publish detection info via BaseAutoShoot telemetry helpers.
+         * Shows count and per-tag basic info (id, optional metadata, pose summary).
+         */
+        public void publishDetections() {
+            if (!initialized) {
+                tAdd("AprilTag", "not initialized");
+                tUpdate();
+                return;
+            }
+
+            List<AprilTagDetection> detections = getDetections();
+            tAdd("#AprilTagsDetected", detections.size());
+
+            int idx = 0;
+            for (AprilTagDetection d : detections) {
+                String p = "Tag" + (idx++);
+                tAdd(p + " id", d.id);
+                if (d.metadata != null) {
+                    tAdd(p + " name", d.metadata.name);
+                }
+                // pose and center may be null depending on detection; guard lightly
+                try {
+                    tAdd(p + " XYZ", String.format("%6.1f %6.1f %6.1f", d.ftcPose.x, d.ftcPose.y, d.ftcPose.z));
+                    tAdd(p + " PRY", String.format("%6.1f %6.1f %6.1f", d.ftcPose.pitch, d.ftcPose.roll, d.ftcPose.yaw));
+                } catch (Exception e) {
+                    // fallback to center
+                    try {
+                        tAdd(p + " center", String.format("%6.0f %6.0f", d.center.x, d.center.y));
+                    } catch (Exception ignored) {}
+                }
+            }
+            tUpdate();
+        }
+        protected void alignToAprilTagIdWithDropouts(int targetId, double targetDistanceIn, double timeoutSec) {
+            // --- Gains (tune) ---
+            double kTurn = 0.02;     // tag yaw (deg) -> turn power
+            double kStrafe = 0.02;   // tag x (in)    -> strafe power
+            double kForward = 0.02;  // tag z (in)    -> forward power
+
+            // --- Limits ---
+            double maxTurn = 0.40;
+            double maxStrafe = 0.35;
+            double maxForward = 0.30;
+
+            // --- Tolerances ---
+            double yawTolDeg = 1.0;
+            double latTolIn = 0.5;
+            double distTolIn = 0.5;
+
+            // --- Dropout handling ---
+            long lastSeenMs = 0;
+            final long holdMs = 250;          // trust last pose this long
+            final long searchAfterMs = 350;   // after this, begin search turn
+            final double searchTurn = 0.15;   // gentle search turn
+            final int requiredStableFrames = 5;
+
+            // last known errors (used during short dropouts)
+            double lastYawErr = 0.0;
+            double lastLatErr = 0.0;
+            double lastDistErr = 0.0;
+
+            int stableFrames = 0;
+
+            long start = System.currentTimeMillis();
+            while (opModeIsActive() && (System.currentTimeMillis() - start) < timeoutSec * 1000.0) {
+                long now = System.currentTimeMillis();
+
+                // Find the best detection for the requested ID (prefer closest in Z)
+                java.util.List<AprilTagDetection> detections = aprilTagHelper.getDetections();
+                AprilTagDetection best = null;
+                double bestZ = Double.MAX_VALUE;
+
+                if (detections != null && !detections.isEmpty()) {
+                    for (AprilTagDetection d : detections) {
+                        if (d == null || d.ftcPose == null) continue;
+                        if (d.id != targetId) continue;
+                        if (d.ftcPose.z < bestZ) {
+                            bestZ = d.ftcPose.z;
+                            best = d;
+                        }
+                    }
+                }
+
+                boolean seenThisLoop = (best != null && best.ftcPose != null);
+
+                if (seenThisLoop) {
+                    // Update last known pose errors
+                    lastYawErr  = best.ftcPose.yaw;                   // deg
+                    lastLatErr  = best.ftcPose.x;                     // inches (left/right)
+                    lastDistErr = best.ftcPose.z - targetDistanceIn;  // inches (positive = too far)
+                    lastSeenMs = now;
+                }
+
+                // If we've never seen the tag yet, just search (turn only)
+                if (lastSeenMs == 0) {
+                    setMecanumPowers(0, 0, searchTurn);
+                    continue;
+                }
+
+                long sinceSeen = now - lastSeenMs;
+
+                double yawErr = lastYawErr;
+                double latErr = lastLatErr;
+                double distErr = lastDistErr;
+
+                double forwardCmd = 0.0;
+                double strafeCmd = 0.0;
+                double turnCmd = 0.0;
+
+                if (sinceSeen <= holdMs) {
+                    // Short dropout: keep correcting using last known errors
+                    turnCmd = clamp(kTurn * yawErr, -maxTurn, maxTurn);
+                    strafeCmd = clamp(kStrafe * latErr, -maxStrafe, maxStrafe);
+                    forwardCmd = clamp(kForward * distErr, -maxForward, maxForward);
+                } else if (sinceSeen <= searchAfterMs) {
+                    // Medium dropout: freeze translation, keep heading correction
+                    turnCmd = clamp(kTurn * yawErr, -maxTurn, maxTurn);
+                    strafeCmd = 0.0;
+                    forwardCmd = 0.0;
+                    stableFrames = 0;
+                } else {
+                    // Long dropout: actively search by turning slowly (translation off)
+                    double dir = (yawErr >= 0) ? 1.0 : -1.0; // continue turning toward where yaw was improving
+                    turnCmd = dir * searchTurn;
+                    strafeCmd = 0.0;
+                    forwardCmd = 0.0;
+                    stableFrames = 0;
+                }
+
+                setMecanumPowers(forwardCmd, strafeCmd, turnCmd);
+
+                // Require a few consecutive "good" frames (fresh detections) before finishing
+                if (seenThisLoop &&
+                        Math.abs(yawErr) < yawTolDeg &&
+                        Math.abs(latErr) < latTolIn &&
+                        Math.abs(distErr) < distTolIn) {
+                    stableFrames++;
+                } else if (seenThisLoop) {
+                    stableFrames = 0;
+                }
+
+                if (stableFrames >= requiredStableFrames) break;
+            }
+
+            setMecanumPowers(0, 0, 0);
+        }
+
+        /**
+         * Close the camera/vision portal to free CPU when done.
+         */
+        public void closeCamera() {
+            if (visionPortal != null) {
+                try {
+                    visionPortal.close();
+                } catch (Exception ignored) {}
+                visionPortal = null;
+            }
+            aprilTag = null;
+            initialized = false;
+        }
+    }
+
+} // end class

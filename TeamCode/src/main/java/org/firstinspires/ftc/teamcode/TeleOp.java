@@ -29,12 +29,12 @@
 
 package org.firstinspires.ftc.teamcode;
 
+
+
+
+import static org.firstinspires.ftc.teamcode.PIDTuningConfig.belt_speed;
+
 import com.acmerobotics.dashboard.config.Config;
-import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
-import com.qualcomm.robotcore.hardware.CRServo;
-import com.qualcomm.robotcore.hardware.DcMotor;
-import com.qualcomm.robotcore.hardware.DcMotorEx;
-import com.qualcomm.robotcore.util.ElapsedTime;
 
 /*
  * This file contains an example of a Linear "OpMode".
@@ -66,20 +66,11 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 @Config
 @com.qualcomm.robotcore.eventloop.opmode.TeleOp(name="TeleOp", group="Linear OpMode")
 
-public class TeleOp extends LinearOpMode {
+public class TeleOp extends BaseAutoShoot {
+
 
     // Declare OpMode members for each of the 4 motors.
-    private ElapsedTime runtime = new ElapsedTime();
-    private DcMotorEx frontLeftDrive = null;
-    private DcMotorEx backLeftDrive = null;
-    private DcMotorEx frontRightDrive = null;
-    private DcMotorEx backRightDrive = null;
-    private DcMotorEx intakeMotor = null;
-    private DcMotorEx rightOuttake = null;
-    private DcMotorEx leftOuttake = null;
-    private CRServo outtakeServo = null;
-    private CRServo intakeServo = null;
-    private CRServo belt = null;
+
     public static double kFront = 1.0;
     public static double kBack  = 1.0;
 
@@ -91,16 +82,7 @@ public class TeleOp extends LinearOpMode {
 
         // Initialize the hardware variables. Note that the strings used here must correspond
         // to the names assigned during the robot configuration step on the DS or RC devices.
-        frontLeftDrive = hardwareMap.get(DcMotorEx.class, "leftFront");
-        backLeftDrive = hardwareMap.get(DcMotorEx.class, "leftBack");
-        frontRightDrive = hardwareMap.get(DcMotorEx.class, "rightFront");
-        backRightDrive = hardwareMap.get(DcMotorEx.class, "rightBack");
-        intakeMotor = hardwareMap.get(DcMotorEx.class, "intakeMotor");
-        rightOuttake = hardwareMap.get(DcMotorEx.class, "rightOutake");
-        leftOuttake = hardwareMap.get(DcMotorEx.class, "leftOutake");
-        outtakeServo = hardwareMap.get(CRServo.class, "outakeServo");
-        intakeServo = hardwareMap.get(CRServo.class, "intakeServo");
-        belt = hardwareMap.get(CRServo.class, "beltServo");
+
         //liftMotor = hardwareMap.get(DcMotor.class, "liftMotor");
 
         // ########################################################################################
@@ -113,15 +95,15 @@ public class TeleOp extends LinearOpMode {
         // when you first test your robot, push the left joystick forward and observe the direction the wheels turn.
         // Reverse the direction (flip FORWARD <-> REVERSE ) of any wheel that runs backward
         // Keep testing until ALL the wheels move the robot forward when you push the left joystick forward.
-        frontLeftDrive.setDirection(DcMotor.Direction.FORWARD);
+        /*frontLeftDrive.setDirection(DcMotor.Direction.FORWARD);
         backLeftDrive.setDirection(DcMotor.Direction.FORWARD);
         frontRightDrive.setDirection(DcMotor.Direction.REVERSE);
-        backRightDrive.setDirection(DcMotor.Direction.REVERSE);
+        backRightDrive.setDirection(DcMotor.Direction.REVERSE);*/
 
         // Wait for the game to start (driver presses START)
         telemetry.addData("Status", "Initialized");
         telemetry.update();
-
+        initializeRobot();
         waitForStart();
         runtime.reset();
 
@@ -129,28 +111,28 @@ public class TeleOp extends LinearOpMode {
         while (opModeIsActive()) {
             double max;
             // POV Mode uses left joystick to go forward & strafe, and right joystick to rotate.
-            double axial   = -gamepad1.left_stick_y;  // Note: pushing stick forward gives negative value
+            double axial   = gamepad1.left_stick_y;  // Note: pushing stick forward gives negative value
             double lateral =  gamepad1.left_stick_x;
             double yaw     =  gamepad1.right_stick_x;
 
             // Combine the joystick requests for each axis-motion to determine each wheel's power.
             // Set up a variable for each drive wheel to save the power level for telemetry.
-            double frontLeftPower  = (axial + lateral - yaw)*kFront;
-            double frontRightPower = (axial - lateral + yaw)*kFront;
-            double backLeftPower   = (axial - lateral - yaw)*kBack;
-            double backRightPower  = (axial + lateral + yaw)*kBack;
+            double fl = (axial - lateral - yaw);
+            double fr = (axial - lateral + yaw);
+            double bl = (axial + lateral - yaw);
+            double br = (axial + lateral + yaw);
 
             // Normalize the values so no wheel power exceeds 100%
             // This ensures that the robot maintains the desired motion.
-            max = Math.max(Math.abs(frontLeftPower), Math.abs(frontRightPower));
-            max = Math.max(max, Math.abs(backLeftPower));
-            max = Math.max(max, Math.abs(backRightPower));
+            max = Math.max(Math.abs(fl), Math.abs(fr));
+            max = Math.max(max, Math.abs(bl));
+            max = Math.max(max, Math.abs(br));
 
             if (max > 1.0) {
-                frontLeftPower  /= max;
-                frontRightPower /= max;
-                backLeftPower   /= max;
-                backRightPower  /= max;
+                fl /= max;
+                fr /= max;
+                bl /= max;
+                br /= max;
             }
 
             // This is test code:
@@ -164,17 +146,17 @@ public class TeleOp extends LinearOpMode {
             // Once the correct motors move in the correct direction re-comment this code.
 
             /*
-            frontLeftPower  = gamepad1.x ? 1.0 : 0.0;  // X gamepad
+            fl  = gamepad1.x ? 1.0 : 0.0;  // X gamepad
             backLeftPower   = gamepad1.a ? 1.0 : 0.0;  // A gamepad
             frontRightPower = gamepad1.y ? 1.0 : 0.0;  // Y gamepad
             backRightPower  = gamepad1.b ? 1.0 : 0.0;  // B gamepad
             */
             // Speed Control
             if (gamepad1.a){
-                frontLeftPower  *=0.5;
-                frontRightPower *=0.5;
-                backLeftPower   *=0.5;
-                backRightPower  *=0.5;
+                fl *=0.5;
+                fr *=0.5;
+                bl *=0.5;
+                br *=0.5;
             }
             // Intake
             if (gamepad2.left_stick_y > 0.1) {
@@ -184,7 +166,8 @@ public class TeleOp extends LinearOpMode {
             } else {
                 intakeMotor.setPower(0);
             }
-            // Outtake 85%
+
+            /*// Outtake 85%
             if (gamepad2.right_bumper){
                 rightOuttake.setPower(-.85);
                 leftOuttake.setPower(.85);
@@ -202,7 +185,7 @@ public class TeleOp extends LinearOpMode {
             } else {
                 rightOuttake.setPower(0);
                 leftOuttake.setPower(0);
-            }
+            }*/
 
             // belt
             if (gamepad2.right_stick_y >= 0.1){
@@ -213,17 +196,30 @@ public class TeleOp extends LinearOpMode {
                 belt.setPower(0);
 
             }
+            if (gamepad1.right_trigger > 0.1){
+                lift(belt_speed);
+            } else if (gamepad1.left_trigger > 0.1){
+                lift(-belt_speed);
+            } else {
+                lift(0);
+            }
+
+            if (gamepad2.left_bumper) setShooterRpm(targetRpm);
+            else if (gamepad2.y){
+                setShooterRpm(-1000);
+            }
+            else setShooterRpm(0);
 
             // Set Powers
-            frontRightDrive.setPower(frontRightPower);
-            backLeftDrive.setPower(backLeftPower);
-            backRightDrive.setPower(backRightPower);
-            frontLeftDrive.setPower(frontLeftPower);
+            frontRightDrive.setPower(fr);
+            backLeftDrive.setPower(bl);
+            backRightDrive.setPower(br);
+            frontLeftDrive.setPower(fl);
 
             // Show the elapsed game time and wheel power.
-            telemetry.addData("Status", "Run Time: " + runtime.toString());
-            telemetry.addData("Front left/Right", "%4.2f, %4.2f", frontLeftPower, frontRightPower);
-            telemetry.addData("Back  left/Right", "%4.2f, %4.2f", backLeftPower, backRightPower);
+            telemetry.addData("Status", "Run Time: " + runtime);
+            telemetry.addData("Front left/Right", "%4.2f, %4.2f", fl, fr);
+            telemetry.addData("Back  left/Right", "%4.2f, %4.2f", bl, br);
             telemetry.addData("FL vel", frontLeftDrive.getVelocity());
             telemetry.addData("FR vel", frontRightDrive.getVelocity());
             telemetry.addData("BL vel", backLeftDrive.getVelocity());
@@ -231,4 +227,10 @@ public class TeleOp extends LinearOpMode {
 
             telemetry.update();
         }
-    }}
+
+    }
+
+
+
+
+    }

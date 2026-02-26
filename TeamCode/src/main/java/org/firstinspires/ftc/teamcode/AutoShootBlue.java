@@ -20,17 +20,18 @@ public class AutoShootBlue extends BaseAutoShoot {
         runtime.reset();
 
         // Autonomous sequence
-        driveForward(-18, startHeading, 120);
+        driveForward(-35, startHeading, 120);
         settle(150);
         turnTo(startHeading, 60);
         settle(150);
         outake();
         pause(1000);
         belt();
-        pause(15000);
-        strafe(-8, startHeading, 60);
+        intake();
+        pause(12000);
         belt();
         outake();
+        intake();
 
         // Stop all motors
         setMecanumPowers(0, 0, 0);
