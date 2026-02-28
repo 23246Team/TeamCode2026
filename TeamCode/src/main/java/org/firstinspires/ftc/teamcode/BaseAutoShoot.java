@@ -14,6 +14,8 @@ import com.qualcomm.robotcore.hardware.IMU;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
+import org.firstinspires.ftc.robotcore.external.navigation.Position;
 import org.firstinspires.ftc.robotcore.external.navigation.YawPitchRollAngles;
 
 // Added imports for AprilTag support
@@ -34,6 +36,11 @@ public abstract class BaseAutoShoot extends LinearOpMode {
     private static final double MOTOR_TICKS_PER_REV = 103.8;
     public static double targetRpm = 1500.0;
     public static double targetRpm2 = 1200.0;
+
+    private Position cameraPosition = new Position(DistanceUnit.INCH,
+            0, 0, 0, 0);
+    private YawPitchRollAngles cameraOrientation = new YawPitchRollAngles(AngleUnit.DEGREES,
+            0, -90, 0, 0);
 
 
    // --- Hardware ---
@@ -148,6 +155,124 @@ public abstract class BaseAutoShoot extends LinearOpMode {
     }
 
     // --- Movement Methods ---
+    // java
+    public void squareToTag(int targetId, double targetLatIn, double targetDistIn, double targetYawDeg, double timeoutSec) {
+        // Gains (tune)
+        double kTurn = 0.02;
+        double kStrafe = 0.02;
+        double kForward = 0.02;
+
+        // Limits
+        double maxTurn = 0.40;
+        double maxStrafe = 0.35;
+        double maxForward = 0.30;
+
+        // Tolerances
+        double yawTolDeg = 1.0;
+        double latTolIn = 0.5;
+        double distTolIn = 0.5;
+
+        // Dropout handling
+        long lastSeenMs = 0;
+        final long holdMs = 250;
+        final long searchAfterMs = 350;
+        final double searchTurn = 0.15;
+        final int requiredStableFrames = 5;
+
+        double lastYawErr = 0.0;
+        double lastLatErr = 0.0;
+        double lastDistErr = 0.0;
+        int stableFrames = 0;
+
+        long start = System.currentTimeMillis();
+        while (opModeIsActive() && (System.currentTimeMillis() - start) < timeoutSec * 1000.0) {
+            long now = System.currentTimeMillis();
+
+            // Find best detection matching the requested ID (prefer closest z)
+            List<AprilTagDetection> detections = aprilTagHelper.getDetections();
+            AprilTagDetection best = null;
+            double bestZ = Double.MAX_VALUE;
+
+            if (detections != null && !detections.isEmpty()) {
+                for (AprilTagDetection d : detections) {
+                    if (d == null || d.ftcPose == null) continue;
+                    if (d.id != targetId) continue;
+                    if (d.ftcPose.z < bestZ) {
+                        bestZ = d.ftcPose.z;
+                        best = d;
+                    }
+                }
+            }
+
+            boolean seenThisLoop = (best != null && best.ftcPose != null);
+
+            if (seenThisLoop) {
+                // compute errors: positive = robot is right / too far / tag yaw positive
+                lastYawErr  = wrapAngleDeg(best.ftcPose.yaw - targetYawDeg);       // deg
+                lastLatErr  = best.ftcPose.x - targetLatIn;                        // inches
+                lastDistErr = best.ftcPose.z - targetDistIn;                       // inches (positive = too far)
+                lastSeenMs = now;
+            }
+
+            // If never seen yet, search by turning
+            if (lastSeenMs == 0) {
+                setMecanumPowers(0, 0, searchTurn);
+                continue;
+            }
+
+            long sinceSeen = now - lastSeenMs;
+
+            double yawErr = lastYawErr;
+            double latErr = lastLatErr;
+            double distErr = lastDistErr;
+
+            double forwardCmd = 0.0;
+            double strafeCmd = 0.0;
+            double turnCmd = 0.0;
+
+            if (sinceSeen <= holdMs) {
+                // short dropout: continue correcting
+                turnCmd = clamp(kTurn * yawErr, -maxTurn, maxTurn);
+                strafeCmd = clamp(kStrafe * latErr, -maxStrafe, maxStrafe);
+                forwardCmd = clamp(kForward * distErr, -maxForward, maxForward);
+            } else if (sinceSeen <= searchAfterMs) {
+                // medium dropout: freeze translation, keep heading correction
+                turnCmd = clamp(kTurn * yawErr, -maxTurn, maxTurn);
+                strafeCmd = 0.0;
+                forwardCmd = 0.0;
+                stableFrames = 0;
+            } else {
+                // long dropout: actively search by turning toward last yaw sign
+                double dir = (yawErr >= 0) ? 1.0 : -1.0;
+                turnCmd = dir * searchTurn;
+                strafeCmd = 0.0;
+                forwardCmd = 0.0;
+                stableFrames = 0;
+            }
+
+            setMecanumPowers(forwardCmd, strafeCmd, turnCmd);
+
+            // require several consecutive good frames
+            if (seenThisLoop &&
+                    Math.abs(yawErr) < yawTolDeg &&
+                    Math.abs(latErr) < latTolIn &&
+                    Math.abs(distErr) < distTolIn) {
+                stableFrames++;
+            } else if (seenThisLoop) {
+                stableFrames = 0;
+            }
+
+            if (stableFrames >= requiredStableFrames) break;
+        }
+
+        setMecanumPowers(0, 0, 0);
+    }
+
+    /** convenience overload: no yaw target (keep tag-facing) */
+    public void squareToTag(int targetId, double targetLatIn, double targetDistIn, double timeoutSec) {
+        squareToTag(targetId, targetLatIn, targetDistIn, 0.0, timeoutSec);
+    }
+
     protected void driveForward(double inches, double holdHeading, double timeoutSec) {
         driveForward(inches, holdHeading, timeoutSec, PIDTuningConfig.MAX_DRIVE);
     }
@@ -271,9 +396,13 @@ public abstract class BaseAutoShoot extends LinearOpMode {
     }
 
     protected void intake() {
-        intakeMotor.setPower(toggleIntake ? 0 : 1);
+        intake(1);
+    }
+    protected void intake(double speed) {
+        intakeMotor.setPower(toggleIntake ? 0 : speed);
         toggleIntake = !toggleIntake;
     }
+
     protected void lift(double power) {
         lift.setPower(power);
     }
@@ -365,6 +494,7 @@ public abstract class BaseAutoShoot extends LinearOpMode {
 
             // build the AprilTag processor with defaults
             aprilTag = new AprilTagProcessor.Builder()
+                    .setCameraPose(cameraPosition, cameraOrientation)
                     .build();
 
             VisionPortal.Builder builder = new VisionPortal.Builder();
@@ -439,119 +569,7 @@ public abstract class BaseAutoShoot extends LinearOpMode {
             }
             tUpdate();
         }
-        protected void alignToAprilTagIdWithDropouts(int targetId, double targetDistanceIn, double timeoutSec) {
-            // --- Gains (tune) ---
-            double kTurn = 0.02;     // tag yaw (deg) -> turn power
-            double kStrafe = 0.02;   // tag x (in)    -> strafe power
-            double kForward = 0.02;  // tag z (in)    -> forward power
 
-            // --- Limits ---
-            double maxTurn = 0.40;
-            double maxStrafe = 0.35;
-            double maxForward = 0.30;
-
-            // --- Tolerances ---
-            double yawTolDeg = 1.0;
-            double latTolIn = 0.5;
-            double distTolIn = 0.5;
-
-            // --- Dropout handling ---
-            long lastSeenMs = 0;
-            final long holdMs = 250;          // trust last pose this long
-            final long searchAfterMs = 350;   // after this, begin search turn
-            final double searchTurn = 0.15;   // gentle search turn
-            final int requiredStableFrames = 5;
-
-            // last known errors (used during short dropouts)
-            double lastYawErr = 0.0;
-            double lastLatErr = 0.0;
-            double lastDistErr = 0.0;
-
-            int stableFrames = 0;
-
-            long start = System.currentTimeMillis();
-            while (opModeIsActive() && (System.currentTimeMillis() - start) < timeoutSec * 1000.0) {
-                long now = System.currentTimeMillis();
-
-                // Find the best detection for the requested ID (prefer closest in Z)
-                java.util.List<AprilTagDetection> detections = aprilTagHelper.getDetections();
-                AprilTagDetection best = null;
-                double bestZ = Double.MAX_VALUE;
-
-                if (detections != null && !detections.isEmpty()) {
-                    for (AprilTagDetection d : detections) {
-                        if (d == null || d.ftcPose == null) continue;
-                        if (d.id != targetId) continue;
-                        if (d.ftcPose.z < bestZ) {
-                            bestZ = d.ftcPose.z;
-                            best = d;
-                        }
-                    }
-                }
-
-                boolean seenThisLoop = (best != null && best.ftcPose != null);
-
-                if (seenThisLoop) {
-                    // Update last known pose errors
-                    lastYawErr  = best.ftcPose.yaw;                   // deg
-                    lastLatErr  = best.ftcPose.x;                     // inches (left/right)
-                    lastDistErr = best.ftcPose.z - targetDistanceIn;  // inches (positive = too far)
-                    lastSeenMs = now;
-                }
-
-                // If we've never seen the tag yet, just search (turn only)
-                if (lastSeenMs == 0) {
-                    setMecanumPowers(0, 0, searchTurn);
-                    continue;
-                }
-
-                long sinceSeen = now - lastSeenMs;
-
-                double yawErr = lastYawErr;
-                double latErr = lastLatErr;
-                double distErr = lastDistErr;
-
-                double forwardCmd = 0.0;
-                double strafeCmd = 0.0;
-                double turnCmd = 0.0;
-
-                if (sinceSeen <= holdMs) {
-                    // Short dropout: keep correcting using last known errors
-                    turnCmd = clamp(kTurn * yawErr, -maxTurn, maxTurn);
-                    strafeCmd = clamp(kStrafe * latErr, -maxStrafe, maxStrafe);
-                    forwardCmd = clamp(kForward * distErr, -maxForward, maxForward);
-                } else if (sinceSeen <= searchAfterMs) {
-                    // Medium dropout: freeze translation, keep heading correction
-                    turnCmd = clamp(kTurn * yawErr, -maxTurn, maxTurn);
-                    strafeCmd = 0.0;
-                    forwardCmd = 0.0;
-                    stableFrames = 0;
-                } else {
-                    // Long dropout: actively search by turning slowly (translation off)
-                    double dir = (yawErr >= 0) ? 1.0 : -1.0; // continue turning toward where yaw was improving
-                    turnCmd = dir * searchTurn;
-                    strafeCmd = 0.0;
-                    forwardCmd = 0.0;
-                    stableFrames = 0;
-                }
-
-                setMecanumPowers(forwardCmd, strafeCmd, turnCmd);
-
-                // Require a few consecutive "good" frames (fresh detections) before finishing
-                if (seenThisLoop &&
-                        Math.abs(yawErr) < yawTolDeg &&
-                        Math.abs(latErr) < latTolIn &&
-                        Math.abs(distErr) < distTolIn) {
-                    stableFrames++;
-                } else if (seenThisLoop) {
-                    stableFrames = 0;
-                }
-
-                if (stableFrames >= requiredStableFrames) break;
-            }
-
-            setMecanumPowers(0, 0, 0);
-        }
 
         /**
          * Close the camera/vision portal to free CPU when done.

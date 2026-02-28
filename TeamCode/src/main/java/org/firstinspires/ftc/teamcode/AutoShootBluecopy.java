@@ -30,7 +30,7 @@ public class AutoShootBluecopy extends BaseAutoShoot {
         settle(150);
         turnTo(startHeading, 60);
         settle(150);
-        outake(1400);
+        outake(1300);
         pause(1000);
         intake();
         pause(2300);
@@ -40,22 +40,26 @@ public class AutoShootBluecopy extends BaseAutoShoot {
        //ball set 1 PPG
 
         turnTo(180, 10);
-        strafe(47, 180, 5);
-        tagID = test.getDetections();
-        tAdd("Tag ID", tagID);
-        tUpdate();
-        settle(150);
+        strafe(-7, 180,1,1);
+        strafe(40, 180, 5,1);
+        strafe(10, 180, 5,0.5);
+        turnTo(180,2);
         intake();
-        driveForward(-42, 180, 4);
-        pause(1000);
+        driveForward(-42, 180, 4,0.3);
+        pause(1500);
         intake();
+        intake(-0.5);
+        outake(-1600);
+        pause(700);
+        intake();
+        outake();
         settle(150);
         driveForward(39, 180, 10, 0.3);
         turnTo(-45, 10);
-        driveForward(6,-45, 10);
+        driveForward(14,-45, 10);
+        outake(1400);
         settle(150);
-        outake();
-        pause(1000);
+        pause(1200);
         intake();
         pause(2300);
         outake();
